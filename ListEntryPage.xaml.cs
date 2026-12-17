@@ -5,28 +5,49 @@ namespace TulanDavidLab7;
 
 public partial class ListEntryPage : ContentPage
 {
-    readonly ShoppingListDatabase database;
+    readonly IShopListService service;
+    List<ShopList> allLists = [];
 
-    public ListEntryPage(ShoppingListDatabase database)
+    public ListEntryPage(IShopListService service)
     {
         InitializeComponent();
-        this.database = database;
+        this.service = service;
     }
 
-    // Se execută de fiecare dată când pagina devine vizibilă,
-    // deci și la revenirea din pagina ListPage.
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        collectionView.ItemsSource =
-            await database.SearchShopListsAsync(searchBar.Text ?? string.Empty);
+
+        if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+        {
+            await DisplayAlertAsync("Fără conexiune",
+                "Verificați conexiunea la internet.", "OK");
+            return;
+        }
+
+        try
+        {
+            allLists = (await service.GetShopListsAsync())
+                .OrderByDescending(s => s.Date).ToList();
+            ApplyFilter();
+        }
+        catch (HttpRequestException ex)
+        {
+            await DisplayAlertAsync("Eroare",
+                $"Listele nu au putut fi încărcate: {ex.Message}", "OK");
+        }
     }
 
-    async void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
+    void ApplyFilter()
     {
-        collectionView.ItemsSource =
-            await database.SearchShopListsAsync(e.NewTextValue ?? string.Empty);
+        string text = searchBar.Text ?? string.Empty;
+        collectionView.ItemsSource = string.IsNullOrEmpty(text)
+            ? allLists
+            : allLists.Where(s => s.Description.Contains(text,
+                StringComparison.OrdinalIgnoreCase)).ToList();
     }
+
+    void OnSearchTextChanged(object? sender, TextChangedEventArgs e) => ApplyFilter();
 
     async void OnShopListAddedClicked(object? sender, EventArgs e)
     {
@@ -41,7 +62,6 @@ public partial class ListEntryPage : ContentPage
         if (e.CurrentSelection.FirstOrDefault() is not ShopList slist)
             return;
 
-        // deselectăm elementul, ca aceeași listă să poată fi aleasă din nou
         collectionView.SelectedItem = null;
 
         await Shell.Current.GoToAsync(nameof(ListPage), new Dictionary<string, object>
